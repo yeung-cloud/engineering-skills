@@ -1,66 +1,76 @@
 # Engineering Skills
 
-Four standalone skills for coding agents. Use them to turn a request into acceptance criteria, reproduce a bug, verify a change, or review its effects. Each skill is an English Markdown file. The agent can respond in the user's language.
+English · [简体中文](README.zh-CN.md) · [Runnable example](#replay-a-bug) · [MIT](LICENSE)
 
-## Pick a skill
+Four [Agent Skills](https://agentskills.io/specification) for coding agents. Turn a feature request into testable criteria, trace a bug to the first wrong action, verify the fix, and review the change. Each skill works on its own.
 
-| When you need to... | Skill | What to expect |
-| --- | --- | --- |
-| Agree on a change before editing | [`requirement-review`](skills/requirement-review/SKILL.md) | One unresolved decision at a time, a recommended design and testable acceptance criteria |
-| Find why a result is wrong | [`project-debugging`](skills/project-debugging/SKILL.md) | A reproducible symptom, competing explanations and evidence for the first incorrect step |
-| Check that the change works | [`project-verification`](skills/project-verification/SKILL.md) | A comparison on the affected runtime, test counts and explicit coverage gaps |
-| Find regressions before delivery | [`project-review`](skills/project-review/SKILL.md) | Prioritized findings, a verdict and any unverified assumptions |
+## Install in one command
 
-## Install
+For [Codex](https://developers.openai.com/codex/skills/), open a terminal in **the project where you want to use the skills**. You need Git and Node.js 22.20.0 or later with `npx`. If you already have skills with these names, compare them first. This command skips prompts and can replace local copies.
 
-Download and unpack this repository. Copy the **individual directories inside** [skills](skills/) into your agent's skill directory. Install one skill or all four. Preserve each directory name and its `SKILL.md`. If a name is already installed, compare the two copies before replacing anything.
-
-For [Codex](https://developers.openai.com/codex/skills/), choose one scope. Use `.agents/skills/` inside a project for that project, or `~/.agents/skills/` for your own account. For example, a project installation looks like this.
-
-```text
-your-project/
-  .agents/
-    skills/
-      project-debugging/SKILL.md
-      project-review/SKILL.md
-      project-verification/SKILL.md
-      requirement-review/SKILL.md
+```sh
+npx --yes skills@1.13.1 add yeung-cloud/engineering-skills --agent codex --project --yes --no-telemetry
 ```
 
-Open the project's skill selector and check that each installed name appears once. In Codex, type `$` and select the skill. For another client that reads [Agent Skills](https://agentskills.io/specification), follow that client's discovery and invocation instructions.
+The [Skills CLI](https://github.com/vercel-labs/skills) installs all four skills in `.agents/skills/` and records the source repository and commit in `skills-lock.json`. This command targets the current project and disables CLI telemetry. To install only the debugging skill, append `--skill project-debugging`.
 
-## Try it without touching a project
+Open the project in Codex, type `$`, and select `project-debugging`. Try this read-only prompt.
 
-Select `project-debugging` and send this fictional report.
+> Investigate only. I switch from A to B. I briefly see B, then an older screen. Is the API returning the wrong account? What should I check before changing code?
 
-> Investigate only. Do not edit files or run commands. I switch from account A to B. The screen displays B, then changes back to A. Both requests included the correct account. The response for B arrived first. What should I check next?
+<details>
+<summary>Manual installation or another agent</summary>
 
-A useful answer separates a possible late update from a confirmed cause. It should ask for, or identify, the evidence that connects the last response to the last screen update. It should leave the project untouched.
+[Download the repository](https://github.com/yeung-cloud/engineering-skills/archive/refs/heads/main.zip) and unzip it. Copy the individual folders inside [skills/](skills/) to the directory your client scans. Keep each folder name and its `SKILL.md`.
 
-## Example prompts
+For Codex, choose either `.agents/skills/` in the project or `~/.agents/skills/` for your account. For example, the project path for one skill is `.agents/skills/project-debugging/SKILL.md`. Check that each selected name appears once. The Markdown files themselves need no Node.js runtime.
 
-- **Plan**
+</details>
 
-  "Design a retry for a timed-out export. It must never create two files. Give me numbered acceptance criteria and wait for approval."
-- **Debug and repair**
+## Choose a skill
 
-  "Reproduce the lost final row using the local fixture. Fix the confirmed cause, then rerun the same check. Keep the output format unchanged."
-- **Verify**
+| Skill | Try asking | What to look for |
+| --- | --- | --- |
+| [`requirement-review`](skills/requirement-review/SKILL.md) | Design a retry for a timed-out export. It must never create two files. Wait for approval. | One decision at a time and numbered acceptance criteria covering duplicate requests. |
+| [`project-debugging`](skills/project-debugging/SKILL.md) | Investigate why the previous account reappears. Leave files untouched. | Competing explanations, the first incorrect action and the evidence still needed. |
+| [`project-verification`](skills/project-verification/SKILL.md) | Compare the old and new export before claiming a speedup. | Matching inputs, row counts, values and order before timing comparisons. |
+| [`project-review`](skills/project-review/SKILL.md) | Review this configuration change. Which callers rely on the removed default? | Concrete failure cases, affected callers, a verdict and any missing checks. |
 
-  "Compare the old and new export on the same input. Verify all rows and ordering before reporting timings."
-- **Review**
+## Replay a bug
 
-  "Review these two configuration snapshots without editing anything. Which callers rely on the removed default?"
+**Why does the screen switch back to A?** We gave an agent using `project-debugging` the [original rendering function](examples/account-switch.mjs#L4-L9) and this trace. Only the most recent selection should render.
+
+```text
+select A #1 -> select B #2 -> resolve B #2 -> render B #2 -> resolve A #1 -> render A #1
+```
+
+The agent singled out the last `render A #1`. The function renders every response, even after a newer selection. The trace alone cannot confirm what the API returned. The agent suggested checking the **entire render history**, then testing a per-view request counter, including a return to A.
+
+We ran [a local replay](examples/account-switch.mjs) with controlled promises. From the downloaded repository root, run this command. It uses no network, model or external packages.
+
+```sh
+node examples/account-switch.mjs
+```
+
+All selections happen before the first response. Each number identifies a request.
+
+| Selection | Response order | Original render history | With the latest-request check |
+| --- | --- | --- | --- |
+| A → B | 2, 1 | B #2 → A #1 | B #2 |
+| A → B | 1, 2 | A #1 → B #2 | B #2 |
+| A → B → A | 2, 3, 1 | B #2 → A #3 → A #1 | A #3 |
+
+The second case ends on the right account but briefly shows the wrong one. In the third, checking only the account name still lets A #1 overwrite A #3. All three cases passed twice with fresh state on Node.js 22.23.1. This demonstrates one diagnosis and a regression check. It measures neither model accuracy nor production performance.
+
+**Installation check.** On Linux with Codex CLI 0.180.0, separate clean directories showed 0 of these skills before installation, 1 with the single-skill option and 4 with the full command. All four installed files matched the source byte for byte.
 
 ## Boundaries
 
-These files are instructions. They install no hooks, run no background jobs and grant no permissions. They require no private service, fixed model or additional skill pack. Follow the host's permissions and the project's rules. Supply the project-specific build, test and review commands separately.
-
-Use disposable fixtures for writes and keep real databases read-only. Never send a live notification to demonstrate a workflow. Ask for independent review only when authorized. If required evidence cannot be obtained, report the gap. An independent reviewer returns findings to the primary reviewer and stops.
+The skills contain English instructions and ask the agent to reply in your language. They install no hooks or background jobs and grant no permissions. Your project supplies build and test commands. Keep real databases read-only, use disposable fixtures for writes and avoid live notifications. Only request an independent review when authorized. The reviewer reports findings and stops.
 
 ## Acknowledgments
 
-The workflows draw on ideas from [pstack](https://github.com/cursor/plugins/tree/main/pstack) and [Superpowers](https://github.com/obra/superpowers), especially checking assumptions, reproducing failures and verifying outcomes. Neither project is required.
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) and [Superpowers](https://github.com/obra/superpowers) inspired the emphasis on testing assumptions, reproducing failures and checking outcomes. Neither project is required.
 
 ## License
 
